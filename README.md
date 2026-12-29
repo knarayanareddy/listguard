@@ -163,7 +163,7 @@ The reference database stores receipt metadata and the listing hash, not a copy 
 
 ### Human decisions
 
-Reviewer operations are available through `POST /api/v1/override` and the dashboard:
+Reviewer operations are available through `POST /api/v1/receipts/{receipt_id}/override` and the dashboard:
 
 - **Accept** preserves the original action and records human acceptance.
 - **Override** records a new explicit `allow`, `queue`, or `block` action.
@@ -372,7 +372,7 @@ curl --fail-with-body --silent --show-error \
   --request POST \
   --header 'Content-Type: application/json' \
   --data-binary @/tmp/listguard-override.json \
-  http://127.0.0.1:8000/api/v1/override \
+  http://127.0.0.1:8000/api/v1/receipts/$RECEIPT_ID/override \
   | tee /tmp/listguard-human-receipt.json
 ```
 
@@ -390,6 +390,8 @@ To override the original action, send:
 
 The `action` must be one of `allow`, `queue`, or `block`.
 
+If the optional `LISTGUARD_API_TOKEN` environment variable (or `api_token` argument to `create_app`) is set, the `/api/v1/*` endpoints require `Authorization: Bearer <token>`. The dashboard does not yet send the token; production should place the API behind an authenticated gateway or extend the dashboard to supply it.
+
 ## API Reference
 
 | Method | Path | Purpose |
@@ -397,8 +399,8 @@ The `action` must be one of `allow`, `queue`, or `block`.
 | `GET` | `/` | Serve the moderation card dashboard. |
 | `GET` | `/health` | Report service health. |
 | `POST` | `/api/v1/moderate` | Validate, classify, route, and sign a listing decision. |
-| `GET` | `/api/v1/receipts` | Retrieve persisted receipt history. |
-| `POST` | `/api/v1/override` | Append a human Accept or Override decision. |
+| `GET` | `/api/v1/receipts/{receipt_id}` | Retrieve one persisted receipt by identifier. |
+| `POST` | `/api/v1/receipts/{receipt_id}/override` | Append a human Accept or Override decision. |
 
 ### Listing constraints
 

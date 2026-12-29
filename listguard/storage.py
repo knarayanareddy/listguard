@@ -5,6 +5,7 @@ import binascii
 import hashlib
 import hmac
 import json
+import os
 import secrets
 import sqlite3
 import threading
@@ -254,6 +255,10 @@ class ReceiptStore:
                 check_same_thread=False,
             )
             connection.row_factory = sqlite3.Row
+            try:
+                os.chmod(self.database_path, 0o600)
+            except OSError:
+                pass
             connection.execute('PRAGMA foreign_keys = ON')
             connection.execute('PRAGMA busy_timeout = 30000')
             connection.execute('PRAGMA synchronous = NORMAL')
@@ -734,7 +739,7 @@ class ReceiptStore:
                             validated_receipt.result.bucket.value,
                             effective_action,
                             _canonical_json_bytes(
-                                validated_receipt.reason_codes
+                                validated_receipt.result.reason_codes
                             ).decode('utf-8'),
                             validated_receipt.policy_version,
                             _utc_iso(
