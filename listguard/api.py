@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hmac
 import inspect
 import json
 import logging
@@ -641,6 +642,8 @@ def _build_audit_receipt(
             ('override_reason', 'review_reason', 'note'),
             human_override.reason,
         )
+        _put_field(fields, values, ('override_action',), human_override.action)
+        _put_field(fields, values, ('overridden_at',), now)
 
     for timestamp_name in (
         'created_at',
@@ -850,6 +853,14 @@ def _store_human_receipt(
             result = _invoke_compatible(
                 method,
                 (
+                    (
+                        (),
+                        {
+                            'original_receipt': original_receipt,
+                            'override': human_override,
+                            'policy_version': DETERMINISTIC_POLICY_VERSION,
+                        },
+                    ),
                     (
                         (original_receipt, human_override, human_receipt),
                         {},
@@ -1073,6 +1084,7 @@ def create_app(
     template_directory: str | Path = DEFAULT_TEMPLATE_DIRECTORY,
     signing_key: str | bytes | None = None,
     verification_mode: VerificationMode = 'permissive',
+    api_token: str | None = None,
 ) -> FastAPI:
     """Create a configured ListGuard API and moderation desk application."""
     if verification_mode not in {'permissive', 'local', 'external'}:
@@ -1121,6 +1133,22 @@ def create_app(
     application.state.receipt_store = configured_store
     application.state.policy_evaluator = evaluator
     application.state.verification_mode = verification_mode
+    configured_token = api_token if api_token is not None else os.getenv('LISTGUARD_API_TOKEN')
+    application.state.api_token = configured_token.strip() if configured_token else None
+
+    def require_api_token(request: Request) -> None:
+        expected = application.state.api_token
+        if not expected:
+            return
+        supplied = request.headers.get('authorization', '')
+        prefix = 'Bearer '
+        if not supplied.startswith(prefix) or not hmac.compare_digest(
+            supplied[len(prefix):].encode('utf-8'), expected.encode('utf-8')
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail='Missing or invalid API token',
+            )
 
     templates = Jinja2Templates(directory=str(template_directory))
 
@@ -1143,7 +1171,8 @@ def create_app(
         )
 
     @application.post('/api/v1/moderate', tags=['moderation'])
-    def moderate_listing(listing: ListingInput) -> dict[str, object]:
+    def moderate_listing(request: Request, listing: ListingInput) -> dict[str, object]:
+        require_api_token(request)
         try:
             evaluated = application.state.policy_evaluator(listing)
             policy_result = PolicyResult.model_validate(evaluated)
@@ -1172,7 +1201,8 @@ def create_app(
             raise _raise_storage_http_error(exc) from exc
 
     @application.get('/api/v1/receipts/{receipt_id}', tags=['receipts'])
-    def get_receipt(receipt_id: UUID) -> dict[str, object]:
+    def get_receipt(request: Request, receipt_id: UUID) -> dict[str, object]:
+        require_api_token(request)
         try:
             receipt = _get_receipt(
                 application.state.receipt_store,
@@ -1188,9 +1218,11 @@ def create_app(
         tags=['receipts'],
     )
     def override_receipt(
+        request: Request,
         receipt_id: UUID,
         command: OverrideRequest,
     ) -> dict[str, object]:
+        require_api_token(request)
         try:
             original_receipt = _get_receipt(
                 application.state.receipt_store,
